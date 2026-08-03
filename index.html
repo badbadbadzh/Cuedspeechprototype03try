@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chinese Cued Speech Handshape Recognizer</title>
+    <!-- Tailwind CSS for rapid styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- TensorFlow.js and Teachable Machine Image libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+    
+    <style>
+        /* Smooth transitions for the confidence bars and UI elements */
+        .bar-transition {
+            transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.3s ease;
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* Ensure the webcam canvas scales nicely and looks modern */
+        canvas {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover;
+            border-radius: 1rem;
+            transform: scaleX(-1); /* Mirror the webcam */
+        }
+        /* Glassmorphism utilities */
+        .glass-card {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-50 via-blue-50 to-purple-50 min-h-screen text-slate-800 font-sans flex flex-col selection:bg-indigo-200">
+
+    <!-- Modern Header -->
+    <header class="glass-card shadow-sm sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto flex items-center justify-between px-6 py-4">
+            <div class="flex items-center gap-4">
+                <div class="bg-indigo-600 p-2.5 rounded-xl text-white shadow-lg shadow-indigo-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-purple-600">
+                        中文线索语 Recognizer
+                    </h1>
+                    <p class="text-slate-500 text-sm font-medium mt-0.5">Cuedspeechprototype03</p>
+                </div>
+            </div>
+            <button id="start-btn" onclick="init()" class="relative group bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2.5 px-6 rounded-full shadow-lg shadow-indigo-300 transition-all active:scale-95 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M3 5a2 2 0 012-2h10a2 2 0 012 2v8a2 2 0 01-2 2h-2.22l.123.489.804.804A1 1 0 0113 18H7a1 1 0 01-.707-1.707l.804-.804L7.22 15H5a2 2 0 01-2-2V5zm5.771 7H5V5h10v7H8.771z" clip-rule="evenodd" />
+                </svg>
+                <span id="btn-text">Start Camera</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow max-w-6xl mx-auto w-full p-6 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        
+        <!-- Left Column: Camera and Primary Result -->
+        <div class="lg:col-span-7 flex flex-col gap-6">
+            
+            <!-- Webcam Container -->
+            <div class="relative bg-slate-900 rounded-2xl flex items-center justify-center aspect-[4/3] shadow-2xl overflow-hidden ring-4 ring-white/50 group">
+                <!-- Recording Indicator (Hidden by default) -->
+                <div id="recording-indicator" class="absolute top-4 right-4 z-10 hidden items-center gap-2 bg-black/50 backdrop-blur-md px-3 py-1.5 rounded-full">
+                    <div class="w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse"></div>
+                    <span class="text-white text-xs font-semibold tracking-wider uppercase">Live</span>
+                </div>
+
+                <div id="webcam-container" class="w-full h-full flex items-center justify-center relative z-0">
+                    <!-- Loading Indicator -->
+                    <div id="loading" class="hidden flex flex-col items-center text-white/80 z-10">
+                        <svg class="animate-spin h-12 w-12 mb-4 text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <p class="font-medium tracking-wide">Waking up AI Model...</p>
+                    </div>
+                    <div id="placeholder-text" class="flex flex-col items-center text-slate-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                        <p class="font-medium text-lg">Camera feed offline</p>
+                        <p class="text-sm mt-1">Click "Start Camera" to begin detection</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Result Overlay/Card -->
+            <div class="glass-card p-8 rounded-2xl shadow-xl text-center relative overflow-hidden transition-all duration-300 transform hover:-translate-y-1">
+                <div class="absolute top-0 left-0 w-full h-1.5 bg-gradient-to-r from-indigo-500 to-purple-500"></div>
+                
+                <h2 class="text-xs font-bold text-indigo-500 uppercase tracking-widest mb-4">Detected Cued Speech Rule</h2>
+                
+                <div class="flex flex-col items-center justify-center gap-2">
+                    <div class="flex items-baseline gap-3">
+                        <span class="text-5xl font-black text-slate-800" id="detected-class">--</span>
+                    </div>
+                    
+                    <div class="h-16 mt-2 flex flex-col justify-center">
+                        <div id="detected-consonants" class="text-2xl font-bold text-indigo-600">Waiting for handshape...</div>
+                        <div id="detected-mnemonic" class="text-sm font-medium text-slate-500 mt-1"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Probabilities Dashboard -->
+        <div class="lg:col-span-5 glass-card p-6 rounded-2xl shadow-xl flex flex-col h-full max-h-[800px]">
+            <div class="flex items-center gap-2 mb-6 border-b border-slate-200/60 pb-4">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-indigo-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
+                <h3 class="text-lg font-extrabold text-slate-800">Confidence Levels</h3>
+            </div>
+            
+            <div id="label-container" class="flex flex-col gap-5 overflow-y-auto pr-2 pb-2">
+                <div class="flex flex-col items-center justify-center h-48 text-slate-400 gap-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                    </svg>
+                    <p class="text-sm font-medium">Model classes will appear here</p>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <script type="text/javascript">
+        // The Teachable Machine model URL provided
+        const URL = "https://teachablemachine.withgoogle.com/models/3jcM2IBS-/";
+
+        let model, webcam, labelContainer, maxPredictions;
+
+        // Chinese Cued Speech (中文线索语) Handshape to Consonant mapping
+        // Enhanced with Official Mnemonics from PDF Page 9
+        const handshapeData = {
+            "1": { consonants: "d, p, zh", mnemonic: "大瓶装 (da ping zhuang)" },
+            "2": { consonants: "k, q, z", mnemonic: "烤茄子 (kao qie zi)" },
+            "3": { consonants: "h, r, s", mnemonic: "私人会 (si ren hui)" },
+            "4": { consonants: "n, b, yu", mnemonic: "宁波鱼 (ning bo yu)" },
+            "5": { consonants: "t, m, f, *", mnemonic: "他父母 (ta fu mu)" },
+            "6": { consonants: "w, l, x", mnemonic: "聊微信 (liao wei xin)" },
+            "7": { consonants: "g, ch, j", mnemonic: "吃个鸡 (chi ge ji)" },
+            "8": { consonants: "sh, y, c", mnemonic: "试一次 (shi yi ci)" }
+        };
+
+        // Initialize the image model and setup the webcam
+        async function init() {
+            const startBtn = document.getElementById('start-btn');
+            const btnText = document.getElementById('btn-text');
+            const loading = document.getElementById('loading');
+            const placeholder = document.getElementById('placeholder-text');
+            const indicator = document.getElementById('recording-indicator');
+            
+            // Prevent multiple clicks
+            startBtn.disabled = true;
+            startBtn.classList.add('opacity-75', 'cursor-not-allowed');
+            btnText.innerText = "Initializing...";
+            
+            placeholder.classList.add('hidden');
+            loading.classList.remove('hidden');
+
+            const modelURL = URL + "model.json";
+            const metadataURL = URL + "metadata.json";
+
+            try {
+                // Load the model and metadata
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // Setup the webcam
+                const flip = false; // Flipping handled in CSS
+                webcam = new tmImage.Webcam(640, 480, flip);
+                await webcam.setup(); // request access to the webcam
+                await webcam.play();
+                window.requestAnimationFrame(loop);
+
+                // Update UI elements
+                loading.classList.add('hidden');
+                indicator.classList.remove('hidden');
+                indicator.classList.add('flex');
+                document.getElementById("webcam-container").appendChild(webcam.canvas);
+                
+                // Initialize the live probability bars UI
+                labelContainer = document.getElementById("label-container");
+                labelContainer.innerHTML = ''; // Clear placeholder
+                
+                for (let i = 0; i < maxPredictions; i++) {
+                    const classInfo = model.getClassLabels()[i];
+                    
+                    // Create modern progress bars
+                    const barHTML = `
+                        <div class="flex flex-col gap-1.5 fade-in" style="animation-delay: ${i * 0.05}s">
+                            <div class="flex justify-between text-sm font-bold text-slate-700">
+                                <span class="bg-slate-200/50 px-2 py-0.5 rounded-md">${classInfo}</span>
+                                <span id="val-${i}" class="text-indigo-600 w-12 text-right">0%</span>
+                            </div>
+                            <div class="w-full bg-slate-200/70 rounded-full h-3.5 overflow-hidden shadow-inner">
+                                <div id="bar-${i}" class="bg-indigo-500 h-3.5 rounded-full bar-transition relative overflow-hidden" style="width: 0%">
+                                    <div class="absolute inset-0 bg-white/20 w-full h-full" style="background-image: linear-gradient(45deg,rgba(255,255,255,.15) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.15) 50%,rgba(255,255,255,.15) 75%,transparent 75%,transparent); background-size: 1rem 1rem;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                    labelContainer.insertAdjacentHTML('beforeend', barHTML);
+                }
+                
+                btnText.innerText = "Camera Active";
+                startBtn.classList.replace('bg-indigo-600', 'bg-emerald-500');
+                startBtn.classList.replace('hover:bg-indigo-700', 'hover:bg-emerald-600');
+                startBtn.classList.replace('shadow-indigo-300', 'shadow-emerald-300');
+
+            } catch (err) {
+                console.error(err);
+                loading.classList.add('hidden');
+                placeholder.classList.remove('hidden');
+                btnText.innerText = "Start Camera";
+                startBtn.disabled = false;
+                startBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+                alert("Error accessing camera or model. Please ensure you have granted camera permissions.");
+            }
+        }
+
+        // Loop the webcam and predict continuously
+        async function loop() {
+            webcam.update(); 
+            await predict();
+            window.requestAnimationFrame(loop);
+        }
+
+        // Run the webcam image through the image model
+        async function predict() {
+            const prediction = await model.predict(webcam.canvas);
+            
+            let highestProb = 0;
+            let bestClass = "";
+
+            for (let i = 0; i < maxPredictions; i++) {
+                const className = prediction[i].className;
+                const probability = prediction[i].probability;
+                const percentage = Math.round(probability * 100);
+                
+                // Update the visual bars
+                const bar = document.getElementById(`bar-${i}`);
+                const val = document.getElementById(`val-${i}`);
+                if (bar) bar.style.width = percentage + "%";
+                if (val) val.innerText = percentage + "%";
+
+                // Dynamic modern coloring based on confidence thresholds
+                if (bar) {
+                    if (probability > 0.80) {
+                        bar.className = "h-3.5 rounded-full bar-transition relative overflow-hidden bg-emerald-500";
+                    } else if (probability > 0.40) {
+                        bar.className = "h-3.5 rounded-full bar-transition relative overflow-hidden bg-amber-400";
+                    } else {
+                        bar.className = "h-3.5 rounded-full bar-transition relative overflow-hidden bg-slate-300";
+                    }
+                    // Re-inject the striped overlay
+                    bar.innerHTML = '<div class="absolute inset-0 bg-white/20 w-full h-full" style="background-image: linear-gradient(45deg,rgba(255,255,255,.15) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.15) 50%,rgba(255,255,255,.15) 75%,transparent 75%,transparent); background-size: 1rem 1rem;"></div>';
+                }
+
+                // Track the best prediction
+                if (probability > highestProb) {
+                    highestProb = probability;
+                    bestClass = className;
+                }
+            }
+
+            // Update the main overlay display if confidence is decent (e.g. > 60%)
+            if (highestProb > 0.60) {
+                updateMainDisplay(bestClass);
+            } else {
+                // Optional: show a "searching" state if no clear prediction
+                document.getElementById("detected-class").innerText = "--";
+                document.getElementById("detected-consonants").innerText = "Searching...";
+                document.getElementById("detected-consonants").className = "text-2xl font-bold text-slate-400";
+                document.getElementById("detected-mnemonic").innerText = "";
+            }
+        }
+
+        // Extracts numbers from TM class and updates the beautiful UI mapping
+        function updateMainDisplay(className) {
+            const classElem = document.getElementById("detected-class");
+            const consonantsElem = document.getElementById("detected-consonants");
+            const mnemonicElem = document.getElementById("detected-mnemonic");
+            
+            // Extract any digit from the class name (e.g., "Handshape 3" -> "3")
+            const numberMatch = className.match(/\d+/);
+            
+            let detectedData = null;
+            let displayNumber = null;
+            
+            if (numberMatch && handshapeData[numberMatch[0]]) {
+                detectedData = handshapeData[numberMatch[0]];
+                displayNumber = numberMatch[0];
+            } else {
+                // Fallback check if the class name explicitly includes the key
+                for (const key in handshapeData) {
+                    if (className.includes(key)) {
+                        detectedData = handshapeData[key];
+                        displayNumber = key;
+                        break;
+                    }
+                }
+            }
+
+            if (detectedData) {
+                classElem.innerHTML = `Handshape <span class="text-indigo-600">${displayNumber}</span>`;
+                consonantsElem.innerText = `${detectedData.consonants}`;
+                consonantsElem.className = "text-3xl font-extrabold text-indigo-600 tracking-wide";
+                mnemonicElem.innerText = `Mnemonic: ${detectedData.mnemonic}`;
+            } else {
+                classElem.innerText = className;
+                consonantsElem.innerText = "No mapped rule found";
+                consonantsElem.className = "text-xl font-medium text-amber-500";
+                mnemonicElem.innerText = "";
+            }
+        }
+    </script>
+</body>
+</html>
